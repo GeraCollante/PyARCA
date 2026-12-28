@@ -33,6 +33,7 @@ python facturar.py factura \
   --monto 1000000 \
   --cliente "Empresa SRL" \
   --cuit-cliente 30XXXXXXXXX \
+  --condicion-iva 1 \
   --descripcion "Desarrollo de software" \
   --desde 20260101 --hasta 20260131 \
   --produccion
@@ -87,6 +88,7 @@ python facturar.py consultar --numero 1 --produccion
 - Facturas < $10M: no requiere identificacion (RG 5700/2025)
 - Facturas >= $10M: requiere CUIT/CUIL/DNI del receptor
 - Sin `--cuit-cliente` va como consumidor final automaticamente
+- Con `--cuit-cliente` hay que indicar `--condicion-iva` (RG 5616): 1=Resp. Inscripto, 4=Exento, 6=Monotributo
 
 ## Dependencias
 ```bash

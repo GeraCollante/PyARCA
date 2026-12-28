@@ -592,7 +592,7 @@ class TestCmdFactura:
         args = argparse.Namespace(
             monto=1000000, cliente="Consumidor Final",
             descripcion="Servicios", desde="20260401", hasta="20260430",
-            cuit_cliente=0, tipo_doc=99, punto_vta=3, produccion=True
+            cuit_cliente=0, tipo_doc=99, condicion_iva=None, punto_vta=3, produccion=True
         )
         facturar.cmd_factura(args)
 
@@ -610,7 +610,7 @@ class TestCmdFactura:
         args = argparse.Namespace(
             monto=2468797, cliente="Wais SRL",
             descripcion="Desarrollo", desde="20260301", hasta="20260331",
-            cuit_cliente=30717509117, tipo_doc=99, punto_vta=3, produccion=True
+            cuit_cliente=30717509117, tipo_doc=99, condicion_iva=1, punto_vta=3, produccion=True
         )
         facturar.cmd_factura(args)
 
@@ -629,7 +629,7 @@ class TestCmdFactura:
         args = argparse.Namespace(
             monto=1000, cliente="Consumidor Final",
             descripcion="Test", desde="20260401", hasta="20260430",
-            cuit_cliente=0, tipo_doc=99, punto_vta=3, produccion=False
+            cuit_cliente=0, tipo_doc=99, condicion_iva=None, punto_vta=3, produccion=False
         )
         facturar.cmd_factura(args)
 
@@ -649,7 +649,7 @@ class TestCmdNotaCredito:
             descripcion="Anulación FC 0003-00000001",
             desde="20260301", hasta="20260331",
             factura_asociada=1,
-            cuit_cliente=0, tipo_doc=99, punto_vta=3, produccion=True
+            cuit_cliente=0, tipo_doc=99, condicion_iva=None, punto_vta=3, produccion=True
         )
         facturar.cmd_nota_credito(args)
 
@@ -671,7 +671,7 @@ class TestCmdNotaCredito:
             monto=1000, cliente="Wais SRL",
             descripcion="Anulación", desde="20260301", hasta="20260331",
             factura_asociada=5, cuit_cliente=30717509117,
-            tipo_doc=99, punto_vta=3, produccion=True
+            tipo_doc=99, condicion_iva=1, punto_vta=3, produccion=True
         )
         facturar.cmd_nota_credito(args)
 
@@ -896,6 +896,7 @@ class TestMainEndToEnd:
             "--monto", "2468797",
             "--cliente", "Wais SRL",
             "--cuit-cliente", "30717509117",
+            "--condicion-iva", "1",
             "--descripcion", "Desarrollo",
             "--desde", "20260301", "--hasta", "20260331",
         ]):
@@ -904,6 +905,60 @@ class TestMainEndToEnd:
         emitir_args = mock_emitir.call_args[0]
         assert emitir_args[3] == "Wais SRL"  # cliente
         assert emitir_args[4] == "Desarrollo"  # descripcion
+        assert mock_emitir.call_args[1]["condicion_iva_receptor"] == 1
+
+
+# =============================================================================
+# 10b. Condición frente al IVA del receptor (RG 5616)
+# =============================================================================
+
+class TestCondicionIvaReceptor:
+    BASE = ["--monto", "1000", "--cliente", "Test", "--descripcion", "Desc",
+            "--desde", "20260401", "--hasta", "20260430"]
+    COMANDOS = [["factura"], ["nota-credito", "--factura-asociada", "5"]]
+
+    @pytest.mark.parametrize("comando", COMANDOS)
+    @pytest.mark.parametrize("extra,esperado", [
+        ([], 5),
+        (["--tipo-doc", "96", "--cuit-cliente", "30111222"], 5),
+        (["--cuit-cliente", "30712345678", "--condicion-iva", "6"], 6),
+    ])
+    @patch("facturar.generar_pdf")
+    @patch("facturar.emitir_comprobante")
+    @patch("facturar.autenticar")
+    def test_condicion_resuelta(self, mock_auth, mock_emitir, mock_pdf,
+                                extra, esperado, comando):
+        with patch("sys.argv", ["facturar.py"] + comando + self.BASE + extra):
+            facturar.main()
+        assert mock_emitir.call_args[1]["condicion_iva_receptor"] == esperado
+
+    @pytest.mark.parametrize("comando", COMANDOS)
+    @patch("facturar.autenticar")
+    def test_cuit_sin_condicion_corta_antes_de_autenticar(self, mock_auth, comando, capsys):
+        argv = ["facturar.py"] + comando + self.BASE + ["--cuit-cliente", "30712345678"]
+        with patch("sys.argv", argv):
+            with pytest.raises(SystemExit) as exc_info:
+                facturar.main()
+        assert exc_info.value.code == 1
+        assert "--condicion-iva" in capsys.readouterr().out
+        mock_auth.assert_not_called()
+
+    def test_codigo_invalido(self):
+        argv = ["facturar.py", "factura"] + self.BASE + ["--condicion-iva", "99"]
+        with patch("sys.argv", argv):
+            with pytest.raises(SystemExit) as exc_info:
+                facturar.main()
+        assert exc_info.value.code == 2
+
+    @pytest.mark.parametrize("kwargs,esperado", [({}, 5), ({"condicion_iva_receptor": 1}, 1)])
+    def test_emitir_informa_y_registra(self, mock_wsfev1, tmp_facturas, kwargs, esperado):
+        result = facturar.emitir_comprobante(
+            mock_wsfev1, facturar.FACTURA_C, 1000,
+            "Test", "Test", "20260401", "20260430", **kwargs
+        )
+        enviado = mock_wsfev1.CrearFactura.call_args[1]
+        assert enviado["condicion_iva_receptor_id"] == esperado
+        assert result["condicion_iva_receptor"] == esperado
 
 
 # =============================================================================

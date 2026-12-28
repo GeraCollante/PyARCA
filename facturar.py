@@ -87,6 +87,23 @@ FACTURA_E = 19          # Factura E (exportación de servicios)
 NOTA_CREDITO_E = 21     # Nota de crédito E (exportación de servicios)
 CONCEPTO = 2  # Servicios
 
+# Condición frente al IVA del receptor (RG 5616), códigos válidos para
+# comprobantes C según FEParamGetCondicionIvaReceptor
+CONSUMIDOR_FINAL = 5
+CONDICIONES_IVA_RECEPTOR = {
+    1: "IVA Responsable Inscripto",
+    4: "IVA Sujeto Exento",
+    5: "Consumidor Final",
+    6: "Responsable Monotributo",
+    7: "Sujeto No Categorizado",
+    8: "Proveedor del Exterior",
+    9: "Cliente del Exterior",
+    10: "IVA Liberado - Ley 19.640",
+    13: "Monotributista Social",
+    15: "IVA No Alcanzado",
+    16: "Monotributo Trabajador Independiente Promovido",
+}
+
 # Directorio de facturas y registro
 FACTURAS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "facturas")
 REGISTRO_PATH = os.path.join(FACTURAS_DIR, "registro.json")
@@ -201,9 +218,26 @@ def _path_pdf_destino(comprobante: dict, prefijo: str) -> tuple:
     return destino_dir, nombre_final
 
 
+def _resolver_condicion_iva(condicion_iva, tipo_doc):
+    """Determina la condición frente al IVA del receptor.
+
+    Sin CUIT asume Consumidor Final. Con CUIT no hay un default seguro (puede
+    ser responsable inscripto, monotributista, exento...), así que se exige.
+    """
+    if condicion_iva is not None:
+        return condicion_iva
+    if tipo_doc != 80:
+        return CONSUMIDOR_FINAL
+    print("ERROR: Para un cliente con CUIT hay que indicar --condicion-iva (RG 5616).")
+    for codigo, nombre in CONDICIONES_IVA_RECEPTOR.items():
+        print(f"  {codigo:>2} = {nombre}")
+    sys.exit(1)
+
+
 def emitir_comprobante(wsfev1, tipo_cbte, monto, cliente, descripcion,
                        desde, hasta, tipo_doc=99, nro_doc=0, punto_vta=3,
-                       factura_asociada=None):
+                       factura_asociada=None,
+                       condicion_iva_receptor=CONSUMIDOR_FINAL):
     """Emitir un comprobante (factura o nota de crédito)."""
     ultimo = wsfev1.CompUltimoAutorizado(tipo_cbte, punto_vta)
     cbte_nro = int(ultimo) + 1
@@ -238,6 +272,7 @@ def emitir_comprobante(wsfev1, tipo_cbte, monto, cliente, descripcion,
         fecha_venc_pago=fecha_venc_pago,
         moneda_id="PES",
         moneda_ctz="1.000",
+        condicion_iva_receptor_id=condicion_iva_receptor,
     )
 
     # Para notas de crédito, asociar la factura original
@@ -282,6 +317,7 @@ def emitir_comprobante(wsfev1, tipo_cbte, monto, cliente, descripcion,
         "descripcion": descripcion,
         "tipo_doc": tipo_doc,
         "nro_doc": nro_doc,
+        "condicion_iva_receptor": condicion_iva_receptor,
         "desde": desde,
         "hasta": hasta,
         "fecha_venc_pago": fecha_venc_pago,
@@ -577,6 +613,7 @@ def cmd_factura(args):
     if args.cuit_cliente and args.tipo_doc == 99:
         args.tipo_doc = 80
     nro_doc = args.cuit_cliente if args.cuit_cliente else 0
+    condicion_iva = _resolver_condicion_iva(args.condicion_iva, args.tipo_doc)
 
     env = "PRODUCCIÓN" if args.produccion else "HOMOLOGACIÓN"
     print(f"=== Factura C ({env}) ===\n")
@@ -585,6 +622,7 @@ def cmd_factura(args):
     comprobante = emitir_comprobante(
         wsfev1, FACTURA_C, args.monto, args.cliente, args.descripcion,
         args.desde, args.hasta, args.tipo_doc, nro_doc, args.punto_vta,
+        condicion_iva_receptor=condicion_iva,
     )
     generar_pdf(comprobante, args.produccion)
     print("\nListo.")
@@ -595,6 +633,7 @@ def cmd_nota_credito(args):
     if args.cuit_cliente and args.tipo_doc == 99:
         args.tipo_doc = 80
     nro_doc = args.cuit_cliente if args.cuit_cliente else 0
+    condicion_iva = _resolver_condicion_iva(args.condicion_iva, args.tipo_doc)
 
     env = "PRODUCCIÓN" if args.produccion else "HOMOLOGACIÓN"
     print(f"=== Nota de Crédito C ({env}) ===\n")
@@ -604,6 +643,7 @@ def cmd_nota_credito(args):
         wsfev1, NOTA_CREDITO_C, args.monto, args.cliente, args.descripcion,
         args.desde, args.hasta, args.tipo_doc, nro_doc, args.punto_vta,
         factura_asociada=args.factura_asociada,
+        condicion_iva_receptor=condicion_iva,
     )
     generar_pdf(comprobante, args.produccion)
     print("\nListo.")
@@ -698,6 +738,11 @@ def main():
     p_fac.add_argument("--hasta", required=True, help="YYYYMMDD")
     p_fac.add_argument("--cuit-cliente", type=int, default=0)
     p_fac.add_argument("--tipo-doc", type=int, default=99, choices=[80, 86, 96, 99])
+    p_fac.add_argument("--condicion-iva", type=int, default=None,
+                       choices=list(CONDICIONES_IVA_RECEPTOR),
+                       help="Condición IVA del receptor: 1=Resp. Inscripto, 4=Exento, "
+                            "5=Cons. Final, 6=Monotributo (obligatorio con CUIT; "
+                            "sin CUIT, default 5)")
     p_fac.add_argument("--punto-vta", type=int, default=3)
     p_fac.add_argument("--produccion", action="store_true")
     p_fac.set_defaults(func=cmd_factura)
@@ -713,6 +758,11 @@ def main():
                       help="Número de la factura a anular/ajustar")
     p_nc.add_argument("--cuit-cliente", type=int, default=0)
     p_nc.add_argument("--tipo-doc", type=int, default=99, choices=[80, 86, 96, 99])
+    p_nc.add_argument("--condicion-iva", type=int, default=None,
+                      choices=list(CONDICIONES_IVA_RECEPTOR),
+                      help="Condición IVA del receptor: 1=Resp. Inscripto, 4=Exento, "
+                           "5=Cons. Final, 6=Monotributo (obligatorio con CUIT; "
+                           "sin CUIT, default 5)")
     p_nc.add_argument("--punto-vta", type=int, default=3)
     p_nc.add_argument("--produccion", action="store_true")
     p_nc.set_defaults(func=cmd_nota_credito)

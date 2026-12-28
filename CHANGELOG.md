@@ -8,6 +8,10 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ### Agregado
 - Sección "Inicio rápido" del README ahora describe dos opciones de instalación: vía plugin de Claude Code de la comunidad ([`kvothesson/facturar`](https://github.com/kvothesson/facturar)) o manual. El plugin envuelve PyARCA en lenguaje natural y maneja install + wizard de `.env`.
+- **Condición frente al IVA del receptor (RG 5616)** en Facturas C y Notas de Crédito C. Se informa `CondicionIVAReceptorId` a WSFEv1, evitando la observación 10245 y el rechazo 10246. Nuevo flag `--condicion-iva` en `factura` y `nota-credito`; sin CUIT el default es 5 (Consumidor Final). El valor queda en `registro.json`.
+
+### Cambiado
+- `--cuit-cliente` ahora exige `--condicion-iva`: no hay un default seguro para un cliente con CUIT, así que el CLI corta con un error antes de conectarse a ARCA.
 
 ## [0.2.1] - 2026-05-07
 
