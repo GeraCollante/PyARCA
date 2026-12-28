@@ -243,6 +243,7 @@ uv run python facturar.py factura \
     --monto 2468797 \
     --cliente "Empresa SRL" \
     --cuit-cliente 30712345678 \
+    --condicion-iva 1 \
     --descripcion "Desarrollo de software" \
     --desde 20260301 --hasta 20260331 \
     --produccion
@@ -320,6 +321,7 @@ Sin `--produccion`, opera contra homologación (requiere certificado de testing)
 | `--desde` / `--hasta` | Período del servicio (YYYYMMDD) | (requerido) |
 | `--cuit-cliente` | CUIT del cliente (si no es consumidor final) | 0 |
 | `--tipo-doc` | Tipo de documento (80=CUIT, 86=CUIL, 96=DNI, 99=CF) | 99 |
+| `--condicion-iva` | Condición frente al IVA del receptor, RG 5616 (1=Resp. Inscripto, 4=Exento, 5=Cons. Final, 6=Monotributo; lista completa en `CONDICIONES_IVA_RECEPTOR` de `facturar.py`) | 5 sin CUIT; obligatorio con CUIT |
 | `--punto-vta` | Punto de venta | 3 |
 | `--produccion` | Operar contra ARCA producción | homologación |
 | `--factura-asociada` | Nro. de factura a anular (solo NC) | - |
